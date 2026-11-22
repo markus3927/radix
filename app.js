@@ -2,7 +2,7 @@
  * Idee, Konzept & Architektur Markus Rufer · Technische Umsetzung. Claude by Anthropic
  */
 'use strict';
-const VERSION = '0.9.46';
+const VERSION = '0.9.47';
 // 0.8.8: Fensterleiste oben hellgrau wie Kontrollblatt und Frequenz-Finder (statt Blau aus dem Manifest).
 // Ein <meta name="theme-color"> geht in Chrome/Edge dem Manifest vor.
 (() => { try {
@@ -2581,7 +2581,10 @@ class Generator {
       return this.handyVorWartend(a, zeilen, codes);
     }
     if (this.lauf) {
-      if (!this.lauf.durchlaeufe) return { status: 'abgelehnt', text: 'läuft in Endlosschleife – angehängt käme es jeden Tag wieder. Nichts geändert' };
+      // 0.9.47 (Markus 22.11.2026, Nina Gen 16: «ich verstehe nicht, warum das nicht sofort geändert wird wie vorher»): auch in der
+      // Endlosschleife – das Neue bekommt «[1×]», läuft einmal direkt hinter dem laufenden Programm (bzw. vor der nächsten Zeitmarke)
+      // und kommt beim nächsten Durchlauf aus der Liste (einmalWeg). Die Endlos-Liste selbst bleibt unverändert.
+      const endlos = !this.lauf.durchlaeufe;
       const um = this.naechsteMarke();                               // 0.9.10: Zeitmarke voraus (wartet dort oder kommt noch): Neues kommt davor
       const vorher = this.einst.liste, meldungen = [], melde = Object.getPrototypeOf(this).melde;
       this.melde = (t, k) => { meldungen.push(t); melde.call(this, t, k); };
@@ -2589,10 +2592,11 @@ class Generator {
       if (this.einst.liste === vorher) return { status: 'fehler', text: meldungen.join(' · ') || 'nicht angehängt' };
       let ende = null; try { ende = laufZeiten(this.lauf).listeEnde; } catch (e) { /* egal */ }
       const warn = meldungen.find(t => /Achtung/.test(t));
-      if (!um) return { status: 'angehaengt', text: `angehängt: ${codes}${warn ? ' – ' + warn : ''}`, extra: ende ? { ende } : {} };
+      const einm = endlos ? ' (einmal, Endlos-Liste bleibt)' : '';
+      if (!um) return { status: 'angehaengt', text: `angehängt: ${codes}${einm}${warn ? ' – ' + warn : ''}`, extra: ende ? { ende } : {} };
       const teil = this.bisMarke(), startet = this.lauf.status === 'einrichten';
       const extra = { ...(ende ? { ende } : {}), ...(teil ? { teilEnde: teil.endeMs, marke: teil.um, abbruch: teil.abbruch } : {}) };
-      return { status: startet ? 'gestartet' : 'angehaengt', text: `vor «um ${um}» gesetzt: ${codes}${startet ? ' – startet jetzt' : ''}${warn ? ' – ' + warn : ''}`, extra };
+      return { status: startet ? 'gestartet' : 'angehaengt', text: `vor «um ${um}» gesetzt: ${codes}${einm}${startet ? ' – startet jetzt' : ''}${warn ? ' – ' + warn : ''}`, extra };
     }
     if (this.fortsetzen) return { status: 'abgelehnt', text: 'ein Lauf wartet auf «Weiter» (nach dem Neuladen) – nichts geändert' };
     if (this.einst.liste.trim()) {

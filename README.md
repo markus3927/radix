@@ -58,6 +58,15 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.47 (Brücke bleibt 1.2.1) – Handy-Auftrag «anhaengen» auch in der Endlosschleife
+- Markus 22.11.2026 (Nina, Gen 16, Liste endlos): «ich verstehe nicht, warum das nicht sofort geändert wird wie vorher». Seit alle
+  Kundenlisten endlos laufen, lehnte RADIX jedes Anhängen ab («läuft in Endlosschleife – angehängt käme es jeden Tag wieder»).
+- Neu: Läuft die Liste endlos, kommt das Neue mit «[1×]» direkt hinter das laufende Programm bzw. vor die nächste Zeitmarke
+  (wartet er dort, startet es sofort). Es läuft genau einmal und wird beim nächsten Durchlauf aus der Liste genommen (wie 0.9.20).
+  Die Endlos-Liste selbst bleibt, wie sie ist. Dauert das Neue zu lange, wird es an der Zeitmarke abgebrochen, das Geplante läuft pünktlich.
+- Quittung «angehaengt»/«gestartet» mit Zusatz «(einmal, Endlos-Liste bleibt)».
+- Weiter abgelehnt: Endlos-Liste, die noch auf «Start um» wartet, und vorbereitete (nicht gestartete) Endlos-Liste.
+
 ## Stand Version 0.9.46 (Brücke bleibt 1.2.1) – gleiche Liste neu gestartet behält den Tag · heute Gelaufenes bleibt sichtbar
 - **Fehler (Markus 21.11.2026, Gen 6 Linda):** Lief eine Liste heute schon (z. B. «um 05:00 … um 11:00 … um 16:30 …») und wurde dieselbe Liste
   neu gestartet (Stopp → Start, oder nach dem Neuladen «Start» statt «Weiter»), begann sie wieder bei der ersten Zeitmarke – 05:00 war vorbei,
