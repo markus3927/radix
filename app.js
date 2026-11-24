@@ -2,7 +2,7 @@
  * Idee, Konzept & Architektur Markus Rufer · Technische Umsetzung. Claude by Anthropic
  */
 'use strict';
-const VERSION = '0.9.47';
+const VERSION = '0.9.48';
 // 0.8.8: Fensterleiste oben hellgrau wie Kontrollblatt und Frequenz-Finder (statt Blau aus dem Manifest).
 // Ein <meta name="theme-color"> geht in Chrome/Edge dem Manifest vor.
 (() => { try {
@@ -748,8 +748,8 @@ function naechsterAb(erste, letzte, ende) {
 }
 /** 0.9.17: Uhrzeiten der Zeitmarken des laufenden Durchlaufs fürs Speichern: { Schritt: ms }. */
 function markenSichern(l) {
-  const m = {};
-  (l.plan.schritte || []).forEach((x, k) => { if (x.marke && x.zeitMs) m[k] = x.zeitMs; });
+  const m = {}, alle = l.plan.schritte || [];
+  for (const k of planIndex(alle).marken) if (alle[k].zeitMs) m[k] = alle[k].zeitMs;   // 0.9.48: nur die Zeitmarken anschauen
   return m;
 }
 /**
@@ -855,17 +855,40 @@ function fqText(x) {
   if (x.dual) { const b = x.sweep2 ? `${fqZahl(x.sweep2.von)} – ${fqZahl(x.sweep2.bis)}` : x.db2 != null ? fqZahl(x.db2) : null; if (b != null && b !== a) return `${a} + ${b} Hz`; }
   return `${a} Hz`;
 }
+/**
+ * 0.9.48 (Markus 24.11.2026, RADIX zweimal «Out of Memory» – 07.00 und 12.03 Uhr): Für die Anzeige «noch … / fertig …» kopierte RADIX
+ * bei jedem Generator 20-mal pro Sekunde die ganze Liste bis zur laufenden Stelle (slice/reduce). Mit Listen über 50–60 Tage
+ * (bis 24'000 Frequenz-Schritte) war das mehr Abfall, als Chrome wegräumen konnte. Jetzt einmal pro Liste gerechnet:
+ * Summe der Sekunden bis Schritt k (cum) und die Stellen der Zeitmarken (marken). Gilt, solange dieselbe Schrittliste läuft
+ * (neue Liste = neues Array -> neu gerechnet; Länge geändert -> neu gerechnet).
+ */
+const planIndexCache = new WeakMap();
+function planIndex(alle) {
+  let x = planIndexCache.get(alle);
+  if (x && x.n === alle.length) return x;
+  const n = alle.length, cum = new Float64Array(n + 1), mk = [];
+  for (let k = 0; k < n; k++) { cum[k + 1] = cum[k] + (alle[k].sek || 0); if (alle[k].marke) mk.push(k); }
+  x = { n, cum, marken: Int32Array.from(mk) };
+  planIndexCache.set(alle, x);
+  return x;
+}
+/** 0.9.48: erste Zeitmarke nach Schritt k (Index in der Schrittliste) oder -1. */
+function markeNach(ix, k) {
+  const m = ix.marken; let lo = 0, hi = m.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (m[mid] > k) hi = mid; else lo = mid + 1; }
+  return lo < m.length ? m[lo] : -1;
+}
 function laufZeiten(l) {
-  const alle = l.plan.schritte, jetzt = Date.now(), s = alle[l.schritt];
+  const alle = l.plan.schritte, jetzt = Date.now(), s = alle[l.schritt], ix = planIndex(alle);
   let j = l.schritt; while (j + 1 < alle.length && alle[j + 1].pi === s.pi && !alle[j + 1].marke) j++;
   // 0.9.15 (Markus 08.11.2026, sm60 «um 23:00» zeigte «fertig 21.58»): wartet die Liste noch (Zeitmarke oder «Start um»), ab dieser Zeit rechnen, nicht ab jetzt
   const ab = Math.max(jetzt, s.marke && s.zeitMs ? s.zeitMs : 0, l.status === 'wartet' && l.startUmMs ? l.startUmMs : 0);
-  let progSek = Math.max(0, alle.slice(l.schritt, j + 1).reduce((a, x) => a + x.sek, 0) - l.tImSchritt), progEnde = ab + progSek * 1000, abbruch = false;
-  for (let k = j + 1; k < alle.length; k++) if (alle[k].marke) { if (alle[k].zeitMs && alle[k].zeitMs < progEnde) { progEnde = alle[k].zeitMs; progSek = (progEnde - jetzt) / 1000; abbruch = true; } break; }
-  const vorher = alle.slice(0, l.schritt).reduce((a, x) => a + x.sek, 0) + l.tImSchritt;
+  let progSek = Math.max(0, (ix.cum[j + 1] - ix.cum[l.schritt]) - l.tImSchritt), progEnde = ab + progSek * 1000, abbruch = false;
+  { const k = markeNach(ix, j); if (k >= 0 && alle[k].zeitMs && alle[k].zeitMs < progEnde) { progEnde = alle[k].zeitMs; progSek = (progEnde - jetzt) / 1000; abbruch = true; } }
+  const vorher = ix.cum[l.schritt] + l.tImSchritt;
   const restSek = l.plan.gesamtSek - vorher + (l.durchlaeufe ? (l.durchlaeufe - l.durchlauf) * l.plan.gesamtSek : 0);
   let listeEnde = null;
-  const marken = alle.some(x => x.marke);
+  const marken = ix.marken.length > 0;
   if (l.durchlaeufe && (l.durchlauf >= l.durchlaeufe || marken)) {   // 0.9.8: mit Zeitmarken auch vor dem letzten Durchlauf, Wartezeit eingerechnet
     let t = progEnde;
     for (let k = j + 1; k < alle.length; k++) { if (alle[k].marke) { if (alle[k].zeitMs) t = alle[k].zeitMs; } else t += alle[k].sek * 1000; }
@@ -1998,7 +2021,16 @@ class Generator {
     if (lauftPi !== this.fqLaufPi) { this.fqLaufPi = lauftPi; this.fqWahl = null; this.fqAlle = false; }   // neues Programm läuft: wieder automatisch das laufende aufklappen
     const offen = this.fqWahl != null ? this.fqWahl : lauftPi;
     { const it = anzeigen.items[offen]; this.fqPi = it && !it.fehler && it.ende > it.start ? offen : -1; }
+    // 0.9.48 (Out of Memory 24.11.2026): lange Listen (50–60 Tage, über 1000 Zeilen) nicht bei jedem Neuaufbau ganz zeichnen –
+    // sichtbar sind die nächsten 2 Tage und höchstens 40 gelaufene Zeilen; der Rest steht als «… n weitere Programme» darunter.
+    const HORIZONT = 48 * 3600e3, sichtMs = jetzt + HORIZONT, n0 = anzeigen.items.length;
+    const abPi = this.lauf ? aktPi : (von > 0 && anzeigen.plan.schritte[von] ? anzeigen.plan.schritte[von].pi : 0);
+    let sichtBis = n0, warAb = 0;
+    for (let i = Math.max(0, abPi + 1); i < n0; i++) if (st[i] != null && st[i] > sichtMs) { sichtBis = i; break; }
+    if (abPi > 40) { let n = 0; for (let i = abPi - 1; i >= 0; i--) if (anzeigen.items[i].r.art !== 'zeit' && ++n > 40) { warAb = i + 1; break; } }
+    const sichtbar = (i) => i >= warAb && i < sichtBis;
     const zeilenHtml = anzeigen.items.map((it, i) => {
+      if (!sichtbar(i)) return '';
       if (it.r.art === 'zeit') {
         const ms = this.lauf ? (this.lauf.plan.schritte[it.start] || {}).zeitMs : zeiten[it.start];
         const wann = ms ? fmtStart(ms) : `${it.r.um} Uhr`;
@@ -2041,6 +2073,7 @@ class Generator {
     const nWar = anzeigen.items.filter((x, i) => istWar(x, i) && x.r.art !== 'zeit').length + vorher.length;
     const warSchalter = nWar ? `<div class="war-schalter" data-war="1">${this.warOffen ? '▾' : '▸'} ✓ ${nWar} gelaufen${this.warOffen ? ' – zuklappen' : ''}</div>` : '';
     const eintraege = anzeigen.items.map((it, i) => {
+      if (!sichtbar(i)) return null;                                 // 0.9.48
       const war = istWar(it, i);
       if (it.r.art === 'zeit') { const ms = (this.lauf ? (this.lauf.plan.schritte[it.start] || {}).zeitMs : zeiten[it.start]) || null; return { h: zeilenHtml[i], ms, marke: true, war, t: war ? null : ms }; }
       return { h: zeilenHtml[i], ms: war ? null : (this.lauf && i === aktPi ? Date.now() : st[i] ?? null), war, t: st[i] };
@@ -2049,7 +2082,7 @@ class Generator {
     const fx = this.fixZeilen || [], gemischt = vorher.map(e => ({ war: true, ms: e.t, t: null,
       h: `<div class="p war laufbuch" title="${esc(`${e.code}${e.var ? ' ' + e.var : ''} ${e.name || ''}\nGelaufen ${fmtStart(e.t)} (aus dem Laufbuch)`)}"><code>${esc(e.code + (e.var ? ' ' + e.var : ''))}</code><span class="name">${esc(kurzName(String(e.name || '').replace(/ - (NF|HF) \((Hz|kHz)\)$/, '')))}</span><span class="uhr">${nurUhr(e.t)}</span><span class="zeit">${e.sek != null ? fmtZeit(e.sek) : ''}</span><span class="pinfo">gelaufen (Laufbuch)</span></div>` }));
     let j = 0;
-    eintraege.forEach(e => { if (e.t != null) while (j < fx.length && fx[j].startMs <= e.t) { gemischt.push({ h: fx[j].html, ms: fx[j].startMs }); j++; } gemischt.push(e); });
+    eintraege.forEach(e => { if (!e) return; if (e.t != null) while (j < fx.length && fx[j].startMs <= e.t) { gemischt.push({ h: fx[j].html, ms: fx[j].startMs }); j++; } gemischt.push(e); });
     while (j < fx.length) { gemischt.push({ h: fx[j].html, ms: fx[j].startMs }); j++; }
     let tag = null;
     const teile = [];
@@ -2067,7 +2100,14 @@ class Generator {
       teile.push(e.h);
     }
     vs.classList.toggle('war-offen', !!this.warOffen);
-    vs.innerHTML = (steht ? `<div class="steht-hinweis">⏹ Generator ${esc(this.einst.nr)} steht – diese Liste startet nicht von selbst. Die Uhrzeiten gelten erst nach «Start».</div>` : '') + warSchalter + teile.join('');
+    // 0.9.48: was nach den 2 Tagen kommt, nur als eine Zeile
+    let spaeter = '';
+    if (sichtBis < n0) {
+      let rest = 0, letzteMs = null;
+      for (let i = sichtBis; i < n0; i++) { if (anzeigen.items[i].r.art !== 'zeit') rest++; if (st[i] != null) letzteMs = st[i]; }
+      if (rest) spaeter = `<div class="p trenner auto-tag spaeter" title="Die Liste ist lang. Damit RADIX schnell bleibt, erscheinen die Programme jeweils 2 Tage vorher."><span class="tag">… ${rest} weitere Programm${rest === 1 ? '' : 'e'}${letzteMs ? ' bis ' + esc(tagName(letzteMs)) : ''}</span><span class="um">erscheinen 2 Tage vorher</span></div>`;
+    }
+    vs.innerHTML = (steht ? `<div class="steht-hinweis">⏹ Generator ${esc(this.einst.nr)} steht – diese Liste startet nicht von selbst. Die Uhrzeiten gelten erst nach «Start».</div>` : '') + warSchalter + teile.join('') + spaeter;
     this.zeigeKopfStatus(steht);
     // Werkzeuge: «Einstellungen» offen, solange nichts läuft (dort sind Durchläufe und Start um); «Liste bearbeiten» offen, wenn die Liste leer ist
     const zust = (this.lauf ? 'l' : 's') + (anzeigen.items.length ? '' : '0');
@@ -2076,6 +2116,7 @@ class Generator {
       const we = $('.wz-einst', this.karte), wl = $('.wz-liste', this.karte);
       if (we) we.open = !this.lauf;
       if (wl && !anzeigen.items.length && !this.lauf) wl.open = true;
+      if (wl && this.lauf && anzeigen.items.length > 200) wl.open = false;   // 0.9.48: lange Liste läuft -> zugeklappt (spart über 1000 Zeilen Bild)
     }
     const md = {};
     for (const it of anzeigen.items) if (it.r.art === 'zeit' && it.zeilenNr != null) {
@@ -2274,6 +2315,10 @@ class Generator {
     // 0.9.32: statt Balken über dem Feld färbt das Bild hinter dem Feld die laufende Zeile (stimmt auch bei umbrochenen Zeilen)
     const li = $('.liste', this.karte), bild = $('.liste-bild', this.karte);
     if (!li || !bild) return;
+    // 0.9.48 (Out of Memory): «Liste bearbeiten» zugeklappt -> das Bild hinter dem Feld (eine Zeile pro Listenzeile, bei langen
+    // Listen über 1000) gar nicht aufbauen; beim Aufklappen kommt es sofort (toggle -> zeigeBalken)
+    const wl = $('.wz-liste', this.karte);
+    if (wl && !wl.open) { if (bild.firstChild) bild.textContent = ''; this.bildText = null; this.bildAktiv = null; return; }
     const l = this.lauf, s = l && l.plan.schritte[l.schritt], it = s && l.items[s.pi];
     const m = this.markenDaten, passt = m && li.value === m.text;
     const opt = { md: passt ? m.md : {}, steht: passt && m.steht, bis: it && it.zeilenNr != null && li.value === l.listeText && l.status !== 'wartet' ? it.zeilenNr : -1 };
@@ -2799,7 +2844,7 @@ class Generator {
       // Zeitmarke weiter unten ist fällig: laufendes Programm beenden, dorthin springen
       const jetztMs = Date.now(), alle = l.plan.schritte;
       let faellig = -1;
-      for (let k = l.schritt + 1; k < alle.length; k++) if (alle[k].marke && jetztMs >= alle[k].zeitMs) faellig = k;
+      for (const k of planIndex(alle).marken) if (k > l.schritt && jetztMs >= alle[k].zeitMs) faellig = k;   // 0.9.48: nur die Zeitmarken, nicht alle Schritte
       if (faellig >= 0) {
         const vorher = l.items[alle[l.schritt].pi];
         this.log(`⏰ ${alle[faellig].um}: ${alle[l.schritt].marke ? 'Warten' : vorher.code + ' ' + vorher.name} beendet, weiter nach Zeitplan`);
@@ -2837,7 +2882,7 @@ class Generator {
       }
       if (gewechselt) await this.spieleSchritt(true);
       else if (K.taktBei(s, l.tImSchritt) !== l.letzterTakt) await this.spieleSchritt(false);
-      this.zeigeFortschritt();
+      { const t = Date.now(); if (gewechselt || !(t - (this.fortschrittT || 0) < 250)) { this.fortschrittT = t; this.zeigeFortschritt(); } }   // 0.9.48: Anzeige 4× pro Sekunde reicht
     } catch (e) {
       if (this.lauf !== l) return;                                // inzwischen gestoppt: kein Fehler
       this.verbunden = false; this.zeigeVerbindung('fehler', 'keine Antwort');
@@ -2851,7 +2896,7 @@ class Generator {
     // 0.9.45 (Markus 20.11.2026, Gen 5 Olga: «das was gelaufen ist sollte doch grau sein»): auch beim Warten auf eine Zeitmarke den Ablauf
     // nachführen – bisher blieb er auf dem Stand vom letzten Programm stehen (gelaufener Block nicht grau, «bis 06.08 Uhr» noch markiert)
     if (s.marke) { this.setzeStatus(`Wartet bis ${fmtStart(s.zeitMs)}, Ausgänge aus`, 'warnung', `Start in ${fmtZeit((s.zeitMs - Date.now()) / 1000)}`); this.zeigeFrequenzen(); return; }
-    const vorher = l.plan.schritte.slice(0, l.schritt).reduce((a, x) => a + x.sek, 0) + l.tImSchritt;
+    const vorher = planIndex(l.plan.schritte).cum[l.schritt] + l.tImSchritt;   // 0.9.48: ohne Kopie der Liste
     const was = s.luecke && l.f1 != null ? `Out1 ${fmtHz(l.f1)} · Out2 ${fmtHz(l.f2)}` : s.pause ? 'Pause (0 V, Ausgänge an)' : `Out1 ${fmtHz(l.f1)} · Out2 ${fmtHz(l.f2)}`;   // MW-Lücke: Anzeige bleibt ruhig
     const ein = l.einst[s.ei ?? l.aktivEi];
     const z = laufZeiten(l);

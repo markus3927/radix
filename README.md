@@ -58,6 +58,21 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.48 (Brücke bleibt 1.2.1) – kein «Out of Memory» mehr bei langen Listen
+- **Fehler (Markus 24.11.2026):** Chrome-Tab «Oh nein! – Fehlercode: Out of Memory» um 07.00 und 12.03 Uhr, alle Generatoren standen.
+  Ursache: Seit die Listen 50–60 Tage voraus ausgeschrieben sind (über 1000 Zeilen, bis 24'000 Frequenz-Schritte je Generator), kopierte
+  RADIX für die Anzeige «noch … / fertig …» bei jedem Generator 20-mal pro Sekunde die ganze Liste bis zur laufenden Stelle, suchte bei
+  jedem Takt alle Schritte nach Zeitmarken ab und baute den Ablauf jeder Karte bei jedem Neuaufbau ganz neu (bis 390'000 Elemente).
+- **Neu:**
+  - Summen und Zeitmarken einer Liste werden einmal gerechnet (statt 20-mal pro Sekunde) – Abspielen, Zeitmarken und Abbruch genau wie bisher.
+  - Ablauf zeigt die nächsten **2 Tage** (und höchstens 40 gelaufene Zeilen); darunter «… n weitere Programme bis …», die rücken nach.
+  - «Liste bearbeiten» zugeklappt = das Bild hinter dem Feld wird nicht aufgebaut; lange Listen (über 200 Zeilen) klappen beim Start zu.
+  - Laufanzeige 4× pro Sekunde statt 20×.
+- **Getestet** (Playwright, Chrome, 24 simulierte Generatoren, echte Listen aller 20 Kunden vom 24.11., echter Finder v364 und echte Sicherung):
+  - Echtzeit 60 s: Rechenzeit 10,0 s → **1,2 s**, Elemente 391'000 → **49'000**, Speicher 106 MB → **33 MB**.
+  - 20 h simulierte Zeit mit Tageswechseln und Zeitmarken: dieselben 79 Programmstarts wie 0.9.47; 3 h ab Fr 27.11.: dieselben Programme.
+  - Handy-Auftrag «anhaengen» in der Endlosschleife und Neuladen → «Alle fortsetzen (20)» → alle 20 laufen weiter, Vorschau gleich wie 0.9.47.
+
 ## Stand Version 0.9.47 (Brücke bleibt 1.2.1) – Handy-Auftrag «anhaengen» auch in der Endlosschleife
 - Markus 22.11.2026 (Nina, Gen 16, Liste endlos): «ich verstehe nicht, warum das nicht sofort geändert wird wie vorher». Seit alle
   Kundenlisten endlos laufen, lehnte RADIX jedes Anhängen ab («läuft in Endlosschleife – angehängt käme es jeden Tag wieder»).
