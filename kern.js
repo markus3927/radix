@@ -449,7 +449,10 @@
 
   /** Zeitmarke «um 06:00» (auch «ab 6:00», «06:00», «um 6.00 Uhr», mit «am 04.11.26» dahinter) -> «06:00», sonst null. «6.00» allein ist eine Frequenz. */
   function zeitmarke(zeile) {
-    const t = sauber(zeile).trim();
+    // 0.9.49 (Markus 29.11.2026, Johanna Gen 9: «ich habe 2x ein Spannungskopfschmerz gemacht, es läuft nicht»): Zeitmarken mit «[1×]»
+    // (aus Listen mit einmaligen Tagen, z. B. Mens-Tage) wurden hier nicht als Zeitmarke erkannt. Darum suchte RADIX die nächste
+    // Zeitmarke für Neues erst Tage später (erste «um 07:45» ohne «[1×]») – das Neue landete dort und startete nicht.
+    const t = sauber(zeile).replace(/\s*(?:\[1\s*[×x]\]|\[handy\]|\u21bb)\s*/ig, ' ').trim();
     const m = t.replace(MARKEN_DATUM, '').match(/^(?:(?:um|ab)\s*(\d{1,2})[:.](\d{2})|(\d{1,2}):(\d{2}))\s*(?:uhr)?$/i);
     if (!m) return null;
     const h = +(m[1] ?? m[3]), min = +(m[2] ?? m[4]);

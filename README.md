@@ -58,6 +58,20 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.49 (Brücke bleibt 1.2.1) – Neues startet wieder sofort, wenn die Liste wartet
+- **Fehler (Markus 29.11.2026, Johanna Gen 9):** «Ich habe 2× ein Spannungskopfschmerz gemacht, es läuft nicht.» Die Endlos-Liste wartete
+  auf «um 07:45». Ihre Zeitmarken hatten «[1×]» (einmalige Mens-Tage). RADIX erkannte Zeitmarken mit «[1×]» beim Suchen der nächsten
+  Zeitmarke nicht und setzte das Neue (aus dem Kontrollblatt «→ RADIX» und per Handy-Auftrag) erst vor die nächste Zeitmarke ohne «[1×]» –
+  Tage später. Es startete nicht.
+- **Neu:** Zeitmarken mit «[1×]» (und «↻») gelten überall als Zeitmarke. Wartet die Liste, kommt Neues direkt davor und startet sofort,
+  wie in Punkt 6 beschrieben. Sonst nichts geändert.
+- **Getestet** (Playwright, Chrome, simulierter Generator, echter Finder, echte Liste Johanna vom 28.11.):
+  - Handy-Auftrag «anhaengen» bei wartender Liste: 0.9.48 «angehängt» vor dem 07:45 von Do (Zeile 98, startet nicht) → **0.9.49 «gestartet»**,
+    vor der wartenden Marke (Zeile 33), pr0321 läuft.
+  - Gleich über den Kontrollblatt-Weg: 0.9.48 wartet weiter → **0.9.49 startet sofort**.
+  - Liste ohne «[1×]» wartend und Liste, die gerade ein Programm spielt: Ergebnis gleich wie 0.9.48 (startet sofort bzw. kommt hinter das
+    laufende Programm, nichts bricht ab).
+
 ## Stand Version 0.9.48 (Brücke bleibt 1.2.1) – kein «Out of Memory» mehr bei langen Listen
 - **Fehler (Markus 24.11.2026):** Chrome-Tab «Oh nein! – Fehlercode: Out of Memory» um 07.00 und 12.03 Uhr, alle Generatoren standen.
   Ursache: Seit die Listen 50–60 Tage voraus ausgeschrieben sind (über 1000 Zeilen, bis 24'000 Frequenz-Schritte je Generator), kopierte
