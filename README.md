@@ -58,6 +58,14 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.50 (Brücke bleibt 1.2.1) – «✓ gelaufen» aufklappen zeigt gleich heute
+- **Wunsch (Markus 12.12.2026, Gen 7 Annett):** «Wenn ich auf gelaufen klicke, kommt nicht das von heute morgen, sondern das von paar
+  Tagen. Muss endlos scrollen, bis ich dann auf heute morgen bin.»
+- **Neu:** Beim Aufklappen springt der Ablauf zum ersten gelaufenen Block von heute (Tagestrenner «Samstag 12.12.26 · Start um 05.00 Uhr»).
+  Lief heute noch nichts, zum letzten gelaufenen Block. Ältere Tage stehen weiter darüber (nach oben scrollen), die Reihenfolge bleibt
+  wie im Kalender. Die Zeile «▾ ✓ n gelaufen – zuklappen» bleibt aufgeklappt oben stehen; Zuklappen geht von überall und springt nach oben.
+- Sonst nichts geändert (Zeitplan, Aufträge, Laufbuch gleich wie 0.9.49).
+
 ## Stand Version 0.9.49 (Brücke bleibt 1.2.1) – Neues startet wieder sofort, wenn die Liste wartet
 - **Fehler (Markus 29.11.2026, Johanna Gen 9):** «Ich habe 2× ein Spannungskopfschmerz gemacht, es läuft nicht.» Die Endlos-Liste wartete
   auf «um 07:45». Ihre Zeitmarken hatten «[1×]» (einmalige Mens-Tage). RADIX erkannte Zeitmarken mit «[1×]» beim Suchen der nächsten

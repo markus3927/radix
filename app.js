@@ -2,7 +2,7 @@
  * Idee, Konzept & Architektur Markus Rufer · Technische Umsetzung. Claude by Anthropic
  */
 'use strict';
-const VERSION = '0.9.49';
+const VERSION = '0.9.50';
 // 0.8.8: Fensterleiste oben hellgrau wie Kontrollblatt und Frequenz-Finder (statt Blau aus dem Manifest).
 // Ein <meta name="theme-color"> geht in Chrome/Edge dem Manifest vor.
 (() => { try {
@@ -1438,7 +1438,7 @@ class Generator {
       const d = ev.target.closest('button[data-dual]'); if (d) { this.schalteDual(+d.dataset.dual); return; }
       const b = ev.target.closest('button[data-z]'); if (b) { this.setzeVariante(+b.dataset.z, b.dataset.v); return; }
       if (ev.target.closest('button')) return;
-      if (ev.target.closest('[data-war]')) { this.warOffen = !this.warOffen; this.pruefe(); return; }
+      if (ev.target.closest('[data-war]')) { this.warOffen = !this.warOffen; this.warSprung = this.warOffen ? 'heute' : 'oben'; this.pruefe(); return; }   // 0.9.50: aufklappen springt zu heute
       // 0.9.31: «… weitere» zeigt alle Frequenzen des Programms; Programmzeile antippen klappt ihre Frequenzen auf/zu (immer nur eine offen)
       // 0.9.32: Programmzeile antippen = ihre Frequenzen rechts zeigen; nochmals = wieder das laufende
       const p = ev.target.closest('div.p.auf');
@@ -2086,19 +2086,42 @@ class Generator {
     while (j < fx.length) { gemischt.push({ h: fx[j].html, ms: fx[j].startMs }); j++; }
     let tag = null;
     const teile = [];
+    // 0.9.50 (Markus 12.12.2026: «wenn ich auf gelaufen klicke, kommt nicht das von heute morgen, sondern das von paar tagen. muss endlos
+    // scrollen»): Anker vor dem ersten gelaufenen Tagestrenner von heute (sonst vor dem letzten gelaufenen Trenner) – beim Aufklappen springt
+    // der Ablauf dorthin. Ältere Tage stehen weiter darüber (nach oben scrollen), die Reihenfolge bleibt wie im Kalender.
+    const heuteStr = new Date().toDateString();
+    let anker = -1, letzterWar = -1;
+    const merkeAnker = (e, ms) => {
+      if (!this.warOffen || !e.war) return;
+      letzterWar = teile.length;
+      if (anker < 0 && ms && new Date(ms).toDateString() === heuteStr) anker = teile.length;
+    };
     for (const e of gemischt) {
       if (e.war && !this.warOffen) { if (!e.marke) teile.push(e.h); continue; }    // eingeklappt (Zeile per CSS versteckt, Trenner weg)
       if (e.marke) {                                                 // gleicher Tag wie darüber: nur «Start um 21:00», ohne den Tag zu wiederholen
         const neuTag = e.ms ? new Date(e.ms).toDateString() : tag;
+        merkeAnker(e, e.ms);
         teile.push(e.h); tag = neuTag; continue;   // 0.9.43 (Markus 20.11.2026): auch am gleichen Tag wie «Sonntag 22.11.26 · Start um 21.00 Uhr»
+      }
+      if (e.war && tag === null && e.ms == null) {                   // 0.9.50: Anfang des aufgeklappten Teils ohne eigene Zeitmarke –
+        const g0 = warAb === 0 && this.lauf && this.lauf.gestartet;    // bisher stand hier immer «Heute», auch über Programmen von vorgestern
+        if (g0) { tag = new Date(g0).toDateString(); teile.push(`<div class="p trenner auto-tag"><span class="tag">${esc(tagName(g0))}</span><span class="um"></span></div>`); }
+        else {
+          let alt = 0; for (let i = 0; i < warAb; i++) if (anzeigen.items[i].r.art !== 'zeit') alt++;
+          tag = 'früher'; teile.push(`<div class="p trenner auto-tag war"><span class="tag">Früher</span><span class="um">${alt ? `… ${alt} ältere nicht angezeigt` : ''}</span></div>`);
+        }
+        teile.push(e.h); continue;
       }
       const msT = e.ms ?? (e.war && tag === null ? Date.now() : null);
       if (msT != null && new Date(msT).toDateString() !== tag) {
         tag = new Date(msT).toDateString();
+        merkeAnker(e, e.ms);
         teile.push(`<div class="p trenner auto-tag"><span class="tag">${esc(tagName(msT))}</span><span class="um"></span></div>`);
       }
       teile.push(e.h);
     }
+    if (anker < 0) anker = letzterWar;
+    if (anker > 0) teile.splice(anker, 0, '<div class="heute-anker"></div>');
     vs.classList.toggle('war-offen', !!this.warOffen);
     // 0.9.48: was nach den 2 Tagen kommt, nur als eine Zeile
     let spaeter = '';
@@ -2125,6 +2148,11 @@ class Generator {
     }
     this.markenDaten = { text: this.lauf ? this.lauf.listeText : this.einst.liste, md, steht };
     vs.scrollTop = vsTop;
+    if (this.warSprung) {                                            // 0.9.50: einmal nach dem Auf-/Zuklappen
+      const wohin = this.warSprung; this.warSprung = null;
+      const a = wohin === 'heute' && $('.heute-anker', vs), ws = $('.war-schalter', vs);
+      vs.scrollTop = a ? Math.max(0, a.offsetTop - (ws ? ws.offsetHeight : 0)) : 0;
+    }
     this.zeigeFrequenzen(true);
     const m = this.meldung && this.meldung.bis > Date.now() ? this.meldung : null;
     w.textContent = [m ? m.text : '', ...anzeigen.warnungen.map(x => this.lauf ? 'Übersprungen, bis geklärt – ' + x : x)].filter(Boolean).join(' · ');

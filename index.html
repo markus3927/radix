@@ -295,6 +295,9 @@
   .vorschau div.p.trenner.aktiv, .vorschau div.p.trenner.aktiv.f-w{background:var(--royal-light);box-shadow:inset 4px 0 var(--royal)}
   .vorschau div.p.trenner.war{opacity:1} .vorschau div.p.trenner.war .tag, .vorschau div.p.trenner.war .um{color:var(--text-light)}
   .vorschau .war-schalter{padding:6px 10px;color:var(--text-light);cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--royal-light)}
+  /* 0.9.50: aufgeklappt bleibt «zuklappen» oben stehen, die Tagestrenner kleben darunter */
+  .vorschau.war-offen .war-schalter{position:sticky;top:0;z-index:3;background:#fff;height:30px;box-sizing:border-box}
+  .vorschau.war-offen div.p.trenner{top:30px}
   .vorschau .war-schalter:hover{color:var(--royal-dark)}
   .vorschau:not(.war-offen) div.p.war:not(.trenner){display:none}
   .vorschau div.p.fixk{background:#eef3ff;opacity:.85} .vorschau div.p.fixk .name{font-weight:700;color:#2f5fc4}   /* 0.9.26 */
