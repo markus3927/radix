@@ -58,6 +58,20 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.51 (Brücke 1.3.0) – Sprung «gelaufen» für alle Listen, ausgeschaltete Generatoren schonen die Brücke
+- **Fehler (Markus 12.12.2026):** «Bei einigen springt der geklickte Ablauf noch nicht richtig.» Gelaufene Zeilen hatten keine Uhrzeit.
+  Listen ohne Zeitmarke von heute (endlos, seit Tagen am Laufen) fanden darum keinen Tageswechsel: Sprung ganz nach oben oder zur
+  Zeitmarke von gestern.
+- **Neu:** Gelaufene Zeilen bekommen ihre echte Startzeit aus dem Laufbuch (rückwärts vom laufenden Programm, Code für Code). Damit hat
+  jeder Tag seinen Trenner, die Zeile zeigt die Uhrzeit, und das Aufklappen springt zum ersten Programm von heute. Passt ein Code nicht
+  (Liste geändert), hört die Zuordnung dort auf. Ohne jede Zeit springt es zum zuletzt gelaufenen statt ganz nach oben.
+- **Brücke (Speicher +300 MB/h am 12.12.):** Ausgeschaltete Generatoren (USB steckt, Gerät ohne Strom) wurden alle 15 s mit 6 Baudraten
+  neu geöffnet – ~3600 Windows-Listen und ~1200 Öffnen pro 10 Min in der Brücke. Jetzt fragt der stille Versuch nur noch am offenen
+  Anschluss mit der bisherigen Baudrate, jedes 5. Mal einmal neu öffnen; Abstand 15 s, ab dem 3. Fehlversuch 60 s. Einschalten wird
+  weiter von selbst erkannt (höchstens 1 Minute). Volle Suche wie bisher beim Start, «Testen», Einstecken und Zuordnen.
+- **Ausstecken = aus, nicht Störung:** Wurde ein Generator mitten in einem Verbindungsversuch ausgesteckt, zeigte RADIX «Anschluss belegt»
+  (orange, 12.12. bei 17 und 22). Jetzt blass «aus» wie die anderen.
+
 ## Stand Version 0.9.50 (Brücke bleibt 1.2.1) – «✓ gelaufen» aufklappen zeigt gleich heute
 - **Wunsch (Markus 12.12.2026, Gen 7 Annett):** «Wenn ich auf gelaufen klicke, kommt nicht das von heute morgen, sondern das von paar
   Tagen. Muss endlos scrollen, bis ich dann auf heute morgen bin.»

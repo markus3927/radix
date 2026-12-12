@@ -2,7 +2,7 @@
  * Idee, Konzept & Architektur Markus Rufer · Technische Umsetzung. Claude by Anthropic
  */
 'use strict';
-const VERSION = '0.9.50';
+const VERSION = '0.9.51';
 // 0.8.8: Fensterleiste oben hellgrau wie Kontrollblatt und Frequenz-Finder (statt Blau aus dem Manifest).
 // Ein <meta name="theme-color"> geht in Chrome/Edge dem Manifest vor.
 (() => { try {
@@ -780,6 +780,43 @@ function heuteGelaufen(alle, nr, ab, jetzt = Date.now()) {
   return alle.filter(e => e && Number(e.gen) === n && e.t >= mitternacht && e.t < ab - 2000 && !gesehen.has(e.id) && gesehen.add(e.id))
     .sort((a, b) => a.t - b.t);
 }
+/**
+ * 0.9.51 (Markus 12.12.2026: «bei einigen springt der geklickte ablauf noch nicht richtig»): Gelaufene Zeilen haben keine Uhrzeit –
+ * bei Listen ohne Zeitmarke von heute (endlos, seit Tagen am Laufen) fand 0.9.50 darum keinen Tageswechsel und sprang nach oben
+ * (oder zur Zeitmarke von gestern). Jetzt bekommen sie ihre echte Startzeit aus dem Laufbuch: rückwärts vom laufenden Programm,
+ * Code für Code (wie RADIX sie beim Start notiert hat). Eine Zeile, die nicht lief (entfällt vor einer Zeitmarke), oder ein Eintrag
+ * ohne Zeile (Fixkachel, Auftrag) wird übersprungen (bis 3); passt es danach nicht mehr, hört die Zuordnung dort auf. Ergebnis { pi: ms }.
+ */
+function gelaufenZeiten(items, aktPi, lauf, nr) {
+  const aus = {};
+  if (!lauf || aktPi < 1 || !Array.isArray(items)) return aus;
+  const n = Number(nr), ab = lauf.gestartet ? lauf.gestartet - 2000 : 0, gesehen = new Set();
+  const e = [...(laufbuch.alle || []), ...(laufbuch.offen || [])]
+    .filter(x => x && Number(x.gen) === n && x.t >= ab && (x.dl == null || lauf.durchlauf == null || x.dl === lauf.durchlauf) && !gesehen.has(x.id) && gesehen.add(x.id))
+    .sort((a, b) => a.t - b.t);
+  const schl = (code) => { const x = K.laufbuchEintrag({ t: 0, gen: n, code }); return x ? `${x.code} ${x.var}` : null; };
+  let j = e.length - 1;
+  const akt = items[aktPi];
+  if (j >= 0 && akt && akt.r.art !== 'zeit' && lauf.status !== 'wartet' && schl(akt.code) === `${e[j].code} ${e[j].var || ''}`) j--;   // das laufende selbst
+  const zeilen = [];                                                // gelaufene Zeilen rückwärts, nur solche, die ins Laufbuch kommen
+  for (let i = Math.min(aktPi, items.length) - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.r.art === 'zeit' || it.fehler) continue;                 // Zeitmarken und Übersprungenes stehen nicht im Laufbuch
+    const k = schl(it.code);
+    if (k) zeilen.push({ i, k });                                    // eigene Frequenzzeile ohne Nummer: nicht im Laufbuch
+  }
+  const ek = (x) => `${x.code} ${x.var || ''}`;
+  let r = 0;
+  while (r < zeilen.length && j >= 0) {
+    if (zeilen[r].k === ek(e[j])) { aus[zeilen[r].i] = e[j].t; r++; j--; continue; }
+    let d = 1; while (d <= 3 && r + d < zeilen.length && zeilen[r + d].k !== ek(e[j])) d++;
+    if (d <= 3 && r + d < zeilen.length) { r += d; continue; }       // Zeile lief nicht (entfällt vor einer Zeitmarke): überspringen
+    d = 1; while (d <= 3 && j - d >= 0 && ek(e[j - d]) !== zeilen[r].k) d++;
+    if (d <= 3 && j - d >= 0) { j -= d; continue; }                  // Eintrag ohne Zeile dazwischen (Fixkachel, Auftrag): überspringen
+    break;                                                           // passt nicht mehr: davor ohne Zeit wie bisher
+  }
+  return aus;
+}
 /** 0.9.46: Stand von vor 0.9.46 (ohne «gestartet»): Zeitpunkt, zu dem heute ein Handy-Auftrag «ersetzen» die Liste neu gestartet hat, sonst null. */
 function ersetztHeute(nr, jetzt = Date.now()) {
   const mitternacht = new Date(jetzt).setHours(0, 0, 0, 0);
@@ -1294,6 +1331,10 @@ class Generator {
     if (this.verbindet) return this.verbindet;
     this.verbindet = (async () => {
       const L = this.leitung, vorher = this.verbunden;
+      // 0.9.51 (Brücke 12.12.2026: 3600 Windows-Listen und 1200 Öffnen pro 10 Min, Speicher +300 MB/h): ausgeschaltete Generatoren
+      // (12, 17, 18, 21, 22) wurden alle 15 s mit 6 Baudraten neu geöffnet. Der stille Versuch im Takt fragt jetzt nur noch auf der
+      // bisherigen Baudrate am offenen Anschluss; jedes 5. Mal einmal neu öffnen. Volle Suche wie bisher beim Start, «Testen», Einstecken.
+      const sparsam = leise === 'takt' && !vorher && (this.leiseFehl || 0) > 0;   // nur der Takt, nicht Zuordnen
       this.zeigeVerbindung('pruefe', 'prüft');
       const probe = async (baud, timeout) => {
         await L.oeffne(baud);
@@ -1301,20 +1342,30 @@ class Generator {
         await L.sende(K.Befehl.ausgang(1, false), timeout);
       };
       let grund = '', belegt = false;
-      const versuche = [[L.baud, 1500, false], [L.baud, 1500, true], ...BAUDRATEN.filter(b => b !== L.baud).map(b => [b, 700, true])];
+      const versuche = sparsam ? (this.leiseFehl % 5 === 0 ? [[L.baud, 1500, false], [L.baud, 1500, true]] : [[L.baud, 1500, false]])
+        : [[L.baud, 1500, false], [L.baud, 1500, true], ...BAUDRATEN.filter(b => b !== L.baud).map(b => [b, 700, true])];
       for (const [baud, timeout, neu] of versuche) {
         try {
           if (neu) { await L.schliesse(); await new Promise(r => setTimeout(r, 300)); }
           try { await L.oeffne(baud); } catch (e) { belegt = true; grund = e.message || String(e); break; }   // Öffnen scheitert: Baudrate egal
           await probe(baud, timeout);
-          this.verbunden = true;
+          this.verbunden = true; this.leiseFehl = 0;
           this.zeigeVerbindung('ok', baud === BAUDRATEN[0] ? '' : `${baud} Baud`);
           if (!vorher || baud !== BAUDRATEN[0]) this.log(`Verbunden${baud === BAUDRATEN[0] ? '' : ` mit ${baud} Baud (anders als Spooky2 XM)`}`);
           if (!this.lauf && $('.status', this.karte).classList.contains('fehler')) this.setzeStatus('Verbunden – bereit');
           return true;
         } catch (e) { if (!grund) grund = e.message || String(e); }
       }
-      try { await L.schliesse(); await L.oeffne(BAUDRATEN[0]); } catch (e) { /* bleibt zu */ }
+      // 0.9.51 (Markus 12.12.2026: USB von 12, 17, 18, 21, 22 fast gleichzeitig gezogen, nur 17 und 22 orange «Störung»): wurde der
+      // Anschluss mitten im Versuch ausgesteckt, scheiterte das nächste Öffnen («nicht da») und das zählte als «belegt». Ausgesteckt = aus.
+      if (L.weg) {
+        this.verbunden = false;
+        this.zeigeVerbindung('fehler', 'getrennt');
+        if (!this.lauf) this.setzeStatus(`${(L.p && L.p.com) || 'Anschluss'} ausgesteckt oder ohne Strom – verbindet von selbst, sobald er wieder da ist.`, 'fehler');
+        return false;
+      }
+      if (!sparsam || !L.offen) { try { await L.schliesse(); await L.oeffne(BAUDRATEN[0]); } catch (e) { /* bleibt zu */ } }   // 0.9.51: sparsam: offen lassen
+      if (leise === 'takt') this.leiseFehl = (this.leiseFehl || 0) + 1;
       this.verbunden = false;
       this.zeigeVerbindung('fehler', belegt ? 'belegt' : 'keine Antwort');
       const text = belegt
@@ -2007,6 +2058,7 @@ class Generator {
     }
     const aktPi = this.lauf && this.lauf.plan.schritte[this.lauf.schritt] ? this.lauf.plan.schritte[this.lauf.schritt].pi : -1;
     const pausePi = this.lauf && this.lauf.status === 'pause' ? aktPi : -2;   // 0.9.29: pausiert – das laufende Programm darf NF/HF/Dual wechseln
+    let laufT = {}; try { laufT = this.lauf ? gelaufenZeiten(anzeigen.items, aktPi, this.lauf, this.einst.nr) : {}; } catch (e) { laufT = {}; }   // 0.9.51
     // 0.9.3: nicht gestartet = dieselbe Rechnung wie beim Start, ab «Start um» bzw. jetzt; nach Neuladen ab der Stelle, wo es weitergeht
     const jetzt = Date.now(), su = this.einst.startUm, fs = this.fortsetzen;
     const von = fs && fs.schritt < anzeigen.plan.schritte.length ? fs.schritt : 0;
@@ -2053,6 +2105,7 @@ class Generator {
       let uhr = '';
       if (!it.fehler && i === lauftPi) { try { uhr = `bis ${nurUhr(laufZeiten(this.lauf).progEnde)}`; } catch (e) { uhr = 'läuft'; } }
       else if (!it.fehler && st[i] != null) uhr = nurUhr(st[i]);   // 0.9.37: jeder Tag hat seinen Trenner – Uhrzeit ohne Wochentag
+      else if (!it.fehler && laufT[i] != null) uhr = nurUhr(laufT[i]);   // 0.9.51: gelaufen – Startzeit aus dem Laufbuch
       const auf = !it.fehler && it.ende > it.start;
       const voll = it.name + (it.zeile && it.zeile.trim() !== String(it.code).trim() && !it.zeile.includes(it.name) ? `\n${it.zeile}` : '');
       return `<div class="p${it.fehler ? ' fehler' : ''}${auf ? ' auf' : ''}${i === offen && auf ? ' offen' : ''}${this.lauf && i < aktPi ? ' war' : ''}" data-pi="${i}" title="${esc(it.code + ' ' + voll)}"><code>${esc(it.code)}</code><span class="name">${esc(kurzName(it.name))}</span><span class="uhr${i === lauftPi ? ' laeuft' : ''}">${uhr}</span><span class="zeit">${it.sek != null ? fmtZeit(it.sek) : ''}</span>` +
@@ -2076,7 +2129,7 @@ class Generator {
       if (!sichtbar(i)) return null;                                 // 0.9.48
       const war = istWar(it, i);
       if (it.r.art === 'zeit') { const ms = (this.lauf ? (this.lauf.plan.schritte[it.start] || {}).zeitMs : zeiten[it.start]) || null; return { h: zeilenHtml[i], ms, marke: true, war, t: war ? null : ms }; }
-      return { h: zeilenHtml[i], ms: war ? null : (this.lauf && i === aktPi ? Date.now() : st[i] ?? null), war, t: st[i] };
+      return { h: zeilenHtml[i], ms: war ? (laufT[i] ?? null) : (this.lauf && i === aktPi ? Date.now() : st[i] ?? null), war, t: st[i] };   // 0.9.51: gelaufen mit Laufbuch-Zeit
     });
     this.fixHtml();
     const fx = this.fixZeilen || [], gemischt = vorher.map(e => ({ war: true, ms: e.t, t: null,
@@ -2090,7 +2143,7 @@ class Generator {
     // scrollen»): Anker vor dem ersten gelaufenen Tagestrenner von heute (sonst vor dem letzten gelaufenen Trenner) – beim Aufklappen springt
     // der Ablauf dorthin. Ältere Tage stehen weiter darüber (nach oben scrollen), die Reihenfolge bleibt wie im Kalender.
     const heuteStr = new Date().toDateString();
-    let anker = -1, letzterWar = -1;
+    let anker = -1, letzterWar = -1, letzteWarZeile = -1;
     const merkeAnker = (e, ms) => {
       if (!this.warOffen || !e.war) return;
       letzterWar = teile.length;
@@ -2098,6 +2151,7 @@ class Generator {
     };
     for (const e of gemischt) {
       if (e.war && !this.warOffen) { if (!e.marke) teile.push(e.h); continue; }    // eingeklappt (Zeile per CSS versteckt, Trenner weg)
+      if (e.war && !e.marke) letzteWarZeile = teile.length;          // 0.9.51: Rückfall fürs Springen
       if (e.marke) {                                                 // gleicher Tag wie darüber: nur «Start um 21:00», ohne den Tag zu wiederholen
         const neuTag = e.ms ? new Date(e.ms).toDateString() : tag;
         merkeAnker(e, e.ms);
@@ -2121,6 +2175,7 @@ class Generator {
       teile.push(e.h);
     }
     if (anker < 0) anker = letzterWar;
+    if (anker < 0 && this.warOffen) anker = letzteWarZeile;          // 0.9.51: ohne jede Zeit: zum zuletzt gelaufenen, nicht ganz nach oben
     if (anker > 0) teile.splice(anker, 0, '<div class="heute-anker"></div>');
     vs.classList.toggle('war-offen', !!this.warOffen);
     // 0.9.48: was nach den 2 Tagen kommt, nur als eine Zeile
@@ -3196,9 +3251,12 @@ function starteTakt() {
   let letztesSpeichern = 0, letzteLeiste = 0, letzterVersuch = Date.now();
   w.onmessage = () => {
     for (const g of generatoren) g.tick();
-    if (Date.now() - letzterVersuch > 15000) {
+    if (Date.now() - letzterVersuch > 5000) {                        // 0.9.51: je Generator eigener Abstand: 15 s, ab dem 3. Fehlversuch 60 s
       letzterVersuch = Date.now();
-      for (const g of generatoren) if (!g.gx && !g.lauf && !g.imTest && !g.verbunden && !g.verbindet && !g.leitung.weg) g.verbinde(true);
+      for (const g of generatoren) if (!g.gx && !g.lauf && !g.imTest && !g.verbunden && !g.verbindet && !g.leitung.weg && Date.now() >= (g.naechsterVersuch || 0)) {
+        g.naechsterVersuch = Infinity;
+        g.verbinde('takt').then(ok => { g.naechsterVersuch = Date.now() + (ok ? 0 : (g.leiseFehl || 0) < 3 ? 15000 : 60000); }, () => { g.naechsterVersuch = Date.now() + 60000; });
+      }
     }
     if (Date.now() - letzteLeiste > 500) { letzteLeiste = Date.now(); aktualisiereLeiste(); pruefeWach(); }
     if (Date.now() - letztesSpeichern > 5000) { letztesSpeichern = Date.now(); if (generatoren.some(g => g.lauf)) speichereAlle(); }
