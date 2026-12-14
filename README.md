@@ -58,6 +58,24 @@ Läuft in Google Chrome oder Microsoft Edge, lässt sich als App installieren un
 15. **Generator-Nummer** mit ◀ ▶ ändern (tauscht wie bisher mit der Karte dieser Nummer). Im Test zeigt das Display gleich die neue
     Nummer. **Test beenden** (oder Stopp) beendet den Test, die Ausgänge bleiben aus.
 
+## Stand Version 0.9.52 (Brücke bleibt 1.3.0) – Ablauf zeigt überall den ganzen Tag, auch die Wiederholung
+- **Wunsch (Markus 14.12.2026, Gen 24):** «Warum zeigt es mir nicht bei jedem Generator den ganzen Tag, was kommt?» – «Wäre schön, wenn ich
+  wenigstens den ganzen aktuellen Tag sehe und das überall gleich.» Gen 24 zeigte nach pr2220 um 17.10 nichts mehr, obwohl um 18.15 und
+  20.30 noch Programme kamen.
+- **Ursache:** Der Ablauf zeichnete nur den laufenden Durchlauf der Liste. Beginnt eine Endlosliste nicht am Morgen (Express, Neustart ab
+  Abbruchstelle – Gen 24 seit 13.12. von 18.15 bis 17.10 am Folgetag), endet ihr Durchlauf mitten am Tag; die Wiederholung erschien erst,
+  wenn sie wirklich anfing. Lange, über Wochen ausgeschriebene Listen zeigten schon immer 2 Tage voraus.
+- **Neu:** Nach dem laufenden Durchlauf hängt der Ablauf gleich die Wiederholung an (Endlosschleife bzw. die restlichen Durchläufe), bis 2 Tage
+  voraus wie bei den langen Listen – mit Tagestrennern, Uhrzeiten und Fixkacheln dazwischen. Gleiches Bild wie die kommenden Zeilen, nur ohne
+  «→ NF/HF» und «Dual» (die ändern die Liste – das geht in der Zeile weiter oben); Maus darüber: «Wiederholung». «[1×]»-Zeilen kommen in der
+  Wiederholung nicht. Zeiten gleich gerechnet wie die Vorschau im Laufbuch.
+- Sonst nichts geändert (Zeitplan, Aufträge, Laufbuch, Kontrollblatt gleich wie 0.9.51). Nur Anzeige.
+- **Getestet** (Playwright, Chrome, künstliche Brücke, echter Finder, echte Listen vom 13./14.12., Zeitraffer 13.12. 15.45 → 14.12. 15.15):
+  - Gen 24: 0.9.51 zeigt nur «Start um 17.10 · pr2220» (wie auf Markus' Bild), 6 Programme von heute fehlen; 0.9.52 zeigt 18.15 Quercetin →
+    DAO → pr0545 NF, 20.30 Ketotifen → DAO → pr0545 NF und Di/Mi.
+  - Gen 2 und 15: Rest von heute plus die nächsten 2 Tage, Zeiten gleich wie die Vorschau im Laufbuch.
+  - Lange Listen (Gen 1, 5, 9, 11, 23): Ablauf Zeile für Zeile gleich wie 0.9.51. Keine JS-Fehler.
+
 ## Stand Version 0.9.51 (Brücke 1.3.0) – Sprung «gelaufen» für alle Listen, ausgeschaltete Generatoren schonen die Brücke
 - **Fehler (Markus 12.12.2026):** «Bei einigen springt der geklickte Ablauf noch nicht richtig.» Gelaufene Zeilen hatten keine Uhrzeit.
   Listen ohne Zeitmarke von heute (endlos, seit Tagen am Laufen) fanden darum keinen Tageswechsel: Sprung ganz nach oben oder zur

@@ -2,7 +2,7 @@
  * Idee, Konzept & Architektur Markus Rufer · Technische Umsetzung. Claude by Anthropic
  */
 'use strict';
-const VERSION = '0.9.51';
+const VERSION = '0.9.52';
 // 0.8.8: Fensterleiste oben hellgrau wie Kontrollblatt und Frequenz-Finder (statt Blau aus dem Manifest).
 // Ein <meta name="theme-color"> geht in Chrome/Edge dem Manifest vor.
 (() => { try {
@@ -981,6 +981,63 @@ function laufVorschau(l, jetzt, bisMs, max = 80) {
     schliesse();
     erste = neuErste; letzte = neuLetzte;
     if (!alle.some(x => x.marke) && !l.durchlaeufe && d > l.durchlauf + 400) break;   // Sicherung
+  }
+  return out;
+}
+/**
+ * 0.9.52 (Markus 14.12.2026, Gen 24: nach pr2220 um 17.10 war der Ablauf leer, obwohl um 18.15 und 20.30 noch Programme kommen –
+ * «wäre schön wenn ich wenigstens den ganzen aktuellen tag sehe und das überall gleich»): Der Ablauf zeigte nur den laufenden Durchlauf.
+ * Beginnt eine Endlosliste am Abend (Express, Neustart ab Abbruchstelle), endet ihr Durchlauf mitten am Tag. Hier das Ende des laufenden
+ * Durchlaufs (ms), gleiche Rechnung wie laufVorschau; null, wenn es nach bisMs liegt (dann reicht der Durchlauf schon über die Anzeige).
+ */
+function durchlaufEndeMs(l, jetzt, bisMs) {
+  const alle = l.plan.schritte, wartet = l.status === 'wartet';
+  let t = wartet && l.startUmMs ? Math.max(jetzt, l.startUmMs) : jetzt;
+  for (let k = wartet ? 0 : l.schritt; k < alle.length; k++) {
+    const s = alle[k], hier = !wartet && k === l.schritt;
+    if (s.marke) { if (s.zeitMs) t = hier ? Math.max(s.zeitMs, jetzt) : s.zeitMs; }
+    else t += (hier ? Math.max(0, s.sek - (l.tImSchritt || 0)) : s.sek) * 1000;
+    if (t > bisMs) return null;
+  }
+  return t;
+}
+/**
+ * 0.9.52: Die nächsten Durchläufe einer Endlosliste (bzw. die restlichen bei «Durchläufe» > 1) für den Ablauf, bis bisMs.
+ * Zeiten wie laufVorschau: jede Zeitmarke die nächste Uhrzeit nach der vorherigen, «[1×]» nur im laufenden Durchlauf.
+ * Rückgabe [{ pi, ms, marke }] in Listenreihenfolge; leer, wenn danach nichts mehr kommt oder der Durchlauf über bisMs reicht.
+ */
+function wiederholungAblauf(l, jetzt, bisMs, max = 300) {
+  const out = [];
+  if (!l || !l.items || !l.plan || !l.plan.schritte || !l.plan.schritte.length) return out;
+  if (l.durchlaeufe && l.durchlauf >= l.durchlaeufe) return out;          // letzter Durchlauf: danach kommt nichts
+  const alle = l.plan.schritte;
+  let t = durchlaufEndeMs(l, jetzt, bisMs);
+  if (t == null) return out;
+  let erste = (alle.find(x => x.marke) || {}).zeitMs || null, letzte = (alle.filter(x => x.marke && x.zeitMs).pop() || {}).zeitMs || null;
+  const mitMarken = alle.some(x => x.marke);
+  for (let d = l.durchlauf + 1; (!l.durchlaeufe || d <= l.durchlaeufe) && t < bisMs && out.length < max && d <= l.durchlauf + 400; d++) {
+    const ab = naechsterAb(erste, letzte, t), t0 = t;
+    let kette = ab, direkt = false, neuErste = null, neuLetzte = null, lastPi = -1, voll = false;
+    for (const s of alle) {
+      const it = l.items[s.pi];
+      if (it && it.einmal) continue;                                     // «[1×]» nur im laufenden Durchlauf
+      if (s.marke) {
+        kette = naechsteUhrzeit(s.um, direkt ? kette - 1 : kette, s.am); direkt = true;
+        if (neuErste == null) neuErste = kette; neuLetzte = kette; t = kette; lastPi = -1;
+        if (t > bisMs) { voll = true; break; }
+        out.push({ pi: s.pi, ms: t, marke: true });
+        continue;
+      }
+      direkt = false;
+      if (s.pi !== lastPi) {
+        if (t > bisMs || out.length >= max) { voll = true; break; }
+        lastPi = s.pi;
+        if (it && !it.fehler && it.r && it.r.art !== 'zeit') out.push({ pi: s.pi, ms: t });
+      }
+      t += (s.sek || 0) * 1000;
+    }
+    erste = neuErste; letzte = neuLetzte;
+    if (voll || (!mitMarken && t <= t0)) break;                          // Anzeige voll bzw. Liste ohne Dauer
   }
   return out;
 }
@@ -2131,6 +2188,15 @@ class Generator {
       if (it.r.art === 'zeit') { const ms = (this.lauf ? (this.lauf.plan.schritte[it.start] || {}).zeitMs : zeiten[it.start]) || null; return { h: zeilenHtml[i], ms, marke: true, war, t: war ? null : ms }; }
       return { h: zeilenHtml[i], ms: war ? (laufT[i] ?? null) : (this.lauf && i === aktPi ? Date.now() : st[i] ?? null), war, t: st[i] };   // 0.9.51: gelaufen mit Laufbuch-Zeit
     });
+    // 0.9.52 (Markus 14.12.2026: «wäre schön wenn ich wenigstens den ganzen aktuellen tag sehe und das überall gleich»): Endlosliste
+    // bzw. weitere Durchläufe – nach dem laufenden Durchlauf gleich die Wiederholung, bis 2 Tage voraus wie bei den langen Listen.
+    // Gleiches Bild wie die kommenden Zeilen, nur ohne Knöpfe (NF/HF und Dual ändern die Liste – das geht in der Zeile oben).
+    if (this.lauf && sichtBis === n0) {
+      try {                                                          // nur Anzeige: ein Fehler hier darf nie den Lauf stören
+        const wdh = wiederholungAblauf(this.lauf, jetzt, sichtMs).map(w => ({ h: this.wdhZeile(anzeigen, w), ms: w.ms, marke: !!w.marke, war: false, t: w.ms }));
+        eintraege.push(...wdh);
+      } catch (e) { /* ohne Wiederholung wie bis 0.9.51 */ }
+    }
     this.fixHtml();
     const fx = this.fixZeilen || [], gemischt = vorher.map(e => ({ war: true, ms: e.t, t: null,
       h: `<div class="p war laufbuch" title="${esc(`${e.code}${e.var ? ' ' + e.var : ''} ${e.name || ''}\nGelaufen ${fmtStart(e.t)} (aus dem Laufbuch)`)}"><code>${esc(e.code + (e.var ? ' ' + e.var : ''))}</code><span class="name">${esc(kurzName(String(e.name || '').replace(/ - (NF|HF) \((Hz|kHz)\)$/, '')))}</span><span class="uhr">${nurUhr(e.t)}</span><span class="zeit">${e.sek != null ? fmtZeit(e.sek) : ''}</span><span class="pinfo">gelaufen (Laufbuch)</span></div>` }));
@@ -2234,6 +2300,17 @@ class Generator {
     this.fixZeilen = zeilen;
     this.fixH = h;
     return h;
+  }
+  /** 0.9.52: Zeile der Wiederholung im Ablauf – wie eine kommende Zeile, ohne Knöpfe und ohne Klick (Frequenzen zeigt die Zeile oben). */
+  wdhZeile(anzeigen, w) {
+    const it = anzeigen.items[w.pi]; if (!it) return '';
+    const tip = 'Wiederholung: die Liste beginnt wieder von vorne (Endlosschleife)';
+    if (w.marke) return `<div class="p marke trenner wdh" title="${esc(`Start um ${fmtStart(w.ms)}. ${tip}.`)}"><span class="tag">${esc(tagName(w.ms))}</span><span class="um">Start um ${esc(String(it.r.um).replace(':', '.'))} Uhr</span></div>`;
+    const ie = it.preset ? anzeigen.einst.find(x => x.key === it.preset) : null;
+    const preset = it.preset ? `<b class="${farbArt(it, ie && ie.e)}">${esc(it.preset)}</b>` : '';
+    const wob = it.wobble ? ` · <span class="w">Wobble ${String(it.wobble.prozent).replace('.', ',')} % (vorläufig)</span>` : '';
+    const voll = it.name + (it.zeile && it.zeile.trim() !== String(it.code).trim() && !it.zeile.includes(it.name) ? `\n${it.zeile}` : '');
+    return `<div class="p wdh" title="${esc(`${it.code} ${voll}\n${tip}`)}"><code>${esc(it.code)}</code><span class="name">${esc(kurzName(it.name))}</span><span class="uhr">${nurUhr(w.ms)}</span><span class="zeit">${it.sek != null ? fmtZeit(it.sek) : ''}</span><span class="pinfo">${preset}${wob}</span></div>`;
   }
   /**
    * 0.9.28: Startzeit (ms) je Listenzeile (Index in items) für den laufenden bzw. nächsten Durchlauf – wie die Vorschau rechnet:
